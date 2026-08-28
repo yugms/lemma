@@ -67,7 +67,7 @@ const USAGE = `Seed the shared problem pool offline.
       --forever               keep going until stopped (otherwise --minutes)
       --minutes N             stop starting cells after this long (default 60)
       --jobs N                cells at once (default 1; 2-3 is usually fine)
-      --verify gemini|claude  who re-solves each batch (default gemini)
+      --verify groq|claude    who re-solves each batch (default groq)
       --equivalence           who settles a prose answer local comparison
                               cannot: ai (the provider, default), claude (a
                               subprocess), or defer, which drops it
@@ -87,7 +87,7 @@ const USAGE = `Seed the shared problem pool offline.
       than all of them at once — a dozen problems spread over four styles and
       eight formats is one or two of each at the worst request count.
 
-      \`--verify gemini\` checks with the pipeline's own solver: a different
+      \`--verify groq\` checks with the pipeline's own solver: a different
       model that never sees the workspace, at about three requests per twelve
       problems. \`--verify claude\` spends no provider quota and is weaker — an
       author and a solver that are the same model share their blind spots.
@@ -200,9 +200,9 @@ async function main(): Promise<void> {
     }
 
     case "auto": {
-      const verify = values.verify ?? "gemini";
-      if (verify !== "gemini" && verify !== "claude") {
-        throw new Error(`--verify must be "gemini" or "claude"`);
+      const verify = values.verify ?? "groq";
+      if (verify !== "groq" && verify !== "claude") {
+        throw new Error(`--verify must be "groq" or "claude"`);
       }
       return runAuto(createServiceClient(), {
         dir: dir(),
