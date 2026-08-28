@@ -39,6 +39,18 @@ const SECURITY_HEADERS = [
 const nextConfig: NextConfig = {
   poweredByHeader: false,
 
+  /**
+   * Kept out of the server bundle and left as a real `require` from
+   * `node_modules`.
+   *
+   * `@napi-rs/canvas` ships a prebuilt native binary, which a bundler cannot
+   * rewrite and will not carry. `pdfjs-dist` is here for a subtler reason: it
+   * reads its standard-font files off disk at run time, relative to its own
+   * package directory, so bundling the code away from the data breaks a PDF
+   * that names Helvetica — silently, as a page rendered without its text.
+   */
+  serverExternalPackages: ["pdfjs-dist", "@napi-rs/canvas"],
+
   async headers() {
     return [
       { source: "/:path*", headers: SECURITY_HEADERS },

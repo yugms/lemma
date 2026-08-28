@@ -1,5 +1,6 @@
 import { createServiceClient } from "@/lib/supabase/service";
-import { MAX_MATERIAL_TOTAL_BYTES } from "@/lib/material-limits";
+import { MAX_MATERIAL_PAGES, MAX_MATERIAL_TOTAL_BYTES } from "@/lib/material-limits";
+import { renderPdfPages } from "@/lib/pdf-pages";
 import type { ImagePart } from "@/lib/ai/provider";
 import type { MaterialDigest } from "@/lib/ai/schemas";
 
@@ -113,12 +114,21 @@ function sniffMimeType(bytes: Buffer): string | null {
  * is only safe because `analyzeMaterial` is given nothing at all when every
  * file drops out, and the route treats that as a failure the student is told
  * about.
+ *
+ * A PDF is rendered to one image per page rather than sent as a file, because
+ * the model that reads this takes images and nothing else. That makes the page
+ * budget a property of the *upload* and not of any one file — a PDF is worth
+ * as many images as it has pages — so it is spent here, in the only place that
+ * knows what each file turned into. A PDF that would overrun the remaining
+ * budget contributes the pages that fit; one with no budget left contributes
+ * nothing, and is skipped exactly like an unreadable file.
  */
 export async function loadMaterialParts(paths: string[]): Promise<ImagePart[]> {
   const db = createServiceClient();
   const out: ImagePart[] = [];
   let total = 0;
   for (const path of paths) {
+    if (out.length >= MAX_MATERIAL_PAGES) break;
     const { data, error } = await db.storage.from(MATERIAL_BUCKET).download(path);
     if (error || !data) continue;
     const buffer = Buffer.from(await data.arrayBuffer());
@@ -126,6 +136,10 @@ export async function loadMaterialParts(paths: string[]): Promise<ImagePart[]> {
     if (total > MAX_MATERIAL_TOTAL_BYTES) break;
     const mimeType = sniffMimeType(buffer);
     if (!mimeType) continue;
+    if (mimeType === "application/pdf") {
+      out.push(...(await renderPdfPages(buffer, MAX_MATERIAL_PAGES - out.length)));
+      continue;
+    }
     out.push({ mimeType, data: buffer.toString("base64") });
   }
   return out;

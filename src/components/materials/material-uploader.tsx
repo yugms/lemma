@@ -9,6 +9,7 @@ import { postJson, RequestFailed } from "@/lib/post-json";
 import {
   MAX_MATERIAL_FILE_BYTES,
   MAX_MATERIAL_FILES,
+  MAX_MATERIAL_PAGES,
   MAX_MATERIAL_TOTAL_BYTES,
   MAX_PASTED_CHARS,
   MAX_WANT_CHARS,
@@ -124,7 +125,7 @@ export function MaterialUploader() {
           </span>
           <span className="mono-meta">
             Up to {MAX_MATERIAL_FILES} files · photos or PDF · {mb(MAX_MATERIAL_FILE_BYTES)} MB each
-            · {mb(MAX_MATERIAL_TOTAL_BYTES)} MB in total
+            · {mb(MAX_MATERIAL_TOTAL_BYTES)} MB in total · first {MAX_MATERIAL_PAGES} pages read
           </span>
           <input
             type="file"
