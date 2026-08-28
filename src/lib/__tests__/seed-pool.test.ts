@@ -589,11 +589,11 @@ describe("childEnv", () => {
     const out = childEnv({
       ...process.env,
       SUPABASE_SECRET_KEY: "sb-secret",
-      GEMINI_API_KEY: "g-key",
+      GROQ_API_KEY: "g-key",
       TURNSTILE_SECRET_KEY: "t-secret",
     });
     expect(out.SUPABASE_SECRET_KEY).toBeUndefined();
-    expect(out.GEMINI_API_KEY).toBeUndefined();
+    expect(out.GROQ_API_KEY).toBeUndefined();
     expect(out.TURNSTILE_SECRET_KEY).toBeUndefined();
   });
 
@@ -734,7 +734,7 @@ describe("assertSolvedMatchesBrief", () => {
  * The gap between what the schema requires and what a hand-written file
  * contains.
  *
- * Gemini cannot omit a required field — the API constrains what it writes — so
+ * A model cannot omit a required field — the API constrains what it writes — so
  * this only ever bit `--verify claude`, where it was the most common way a cell
  * was lost. The tests that matter are the two at the end: filling must not
  * invent an answer, and must not resurrect a result that is genuinely unusable.

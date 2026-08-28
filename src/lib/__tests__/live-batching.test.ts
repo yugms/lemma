@@ -4,10 +4,10 @@ import { solveBatch, verifyProblem } from "@/lib/ai/verify";
 
 /**
  * What a set actually costs in requests, which is the thing the free tier
- * meters. Hits the real Gemini API, so it self-skips without a key:
+ * meters. Hits the real Groq API, so it self-skips without a key:
  *   node --env-file=.env.local ./node_modules/vitest/vitest.mjs run src/lib/__tests__/live-batching.test.ts
  */
-describe.skipIf(!process.env.GEMINI_API_KEY)("live request cost", () => {
+describe.skipIf(!process.env.GROQ_API_KEY)("live request cost", () => {
   it(
     "builds and verifies a six-problem set across four formats",
     async () => {

@@ -9,10 +9,10 @@ import { verifyProblem } from "../ai/verify";
  * empty behind "no problems passed verification". Drill hid it, being served
  * by templates that author nothing.
  *
- * Hits the real Gemini API, so it self-skips without a key. Run it with:
+ * Hits the real Groq API, so it self-skips without a key. Run it with:
  *   node --env-file=.env.local ./node_modules/vitest/vitest.mjs run src/lib/__tests__/live-nondrill.test.ts
  */
-describe.skipIf(!process.env.GEMINI_API_KEY)("live non-drill build", () => {
+describe.skipIf(!process.env.GROQ_API_KEY)("live non-drill build", () => {
   /**
    * Built by hand rather than authored, because the regression needs an answer
    * that is a sentence and the generator will not reliably write one — asked

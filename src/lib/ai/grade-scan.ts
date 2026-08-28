@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { callStructured, CHECKER_MODELS, type ImagePart } from "@/lib/ai/provider";
+import { callStructured, VISION_MODELS, type ImagePart } from "@/lib/ai/provider";
 import { SCAN_SYSTEM_PROMPT } from "@/lib/ai/prompts";
 import type { ProblemAnswerRecord, ProblemContentRecord } from "@/lib/ai/schemas";
 
@@ -93,7 +93,7 @@ export async function gradeScan(
     .join("\n\n");
 
   return callStructured({
-    models: CHECKER_MODELS,
+    models: VISION_MODELS,
     label: "scan",
     system: SCAN_SYSTEM_PROMPT,
     prompt: `The pages above are one student's handwritten work on the following ${problems.length} problem${

@@ -5,10 +5,10 @@ import { SOLVER_SYSTEM_PROMPT } from "../ai/prompts";
 import { structuralCheck } from "../ai/verify";
 
 /**
- * Hits the real Gemini API, so it self-skips without a key. Run it with:
+ * Hits the real Groq API, so it self-skips without a key. Run it with:
  *   node --env-file=.env.local ./node_modules/vitest/vitest.mjs run src/lib/__tests__/live-provider.test.ts
  */
-describe.skipIf(!process.env.GEMINI_API_KEY)("live provider", () => {
+describe.skipIf(!process.env.GROQ_API_KEY)("live provider", () => {
   it("solves a problem with the checker model", async () => {
     const result = await callStructured({
       models: CHECKER_MODELS,

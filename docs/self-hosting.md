@@ -41,19 +41,24 @@ Then add your deployed origin under **Authentication → URL Configuration** (Si
 | `NEXT_PUBLIC_SUPABASE_URL` | yes | Project Settings → API |
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | yes | Same page. The current key format — the legacy `anon` JWT is deprecated |
 | `SUPABASE_SECRET_KEY` | yes | "Secret keys" → create one. **Server-only, bypasses RLS** |
-| `GEMINI_API_KEY` | yes | [aistudio.google.com/apikey](https://aistudio.google.com/apikey) |
+| `GROQ_API_KEY` | yes | [console.groq.com/keys](https://console.groq.com/keys) |
 | `NEXT_PUBLIC_SITE_URL` | no | The canonical origin: metadata base, Open Graph and canonical URLs, and the host in `robots.txt` / `sitemap.xml`. See the resolution order below. Auth does **not** use it; sign-in derives its redirect from `window.location.origin` |
-| `GEMINI_GENERATOR_MODELS` | no | `gemini-3.5-flash,gemini-3.6-flash,gemini-3.5-flash-lite,gemini-3.1-flash-lite` |
-| `GEMINI_CHECKER_MODELS` | no | `gemini-3.5-flash-lite,gemini-3.1-flash-lite,gemini-flash-lite-latest` |
-| `GEMINI_CONCURRENCY` | no | `6` — the whole build's budget against free-tier limits of around 10 RPM, shared by authoring and verification |
-| `GEMINI_PROBLEMS_PER_CALL` | no | `6` — problems per authoring call. A request-count dial, not a latency one |
-| `GEMINI_SOLVES_PER_CALL` | no | `5` — problems per verification call. Deliberately smaller: a long shared context is where a solver starts pattern-matching between problems instead of solving each |
+| `GROQ_GENERATOR_MODELS` | no | `openai/gpt-oss-120b,openai/gpt-oss-20b` — authoring and repair, the half worth the larger model |
+| `GROQ_CHECKER_MODELS` | no | `openai/gpt-oss-20b,openai/gpt-oss-120b` — independent solve, equivalence, feedback |
+| `GROQ_VISION_MODELS` | no | `qwen/qwen3.6-27b` — the only chain that may be sent images. The reasoning models above are text-only |
+| `GROQ_STRICT_MODELS` | no | `openai/gpt-oss-` — name prefixes that accept `strict: true` structured output |
+| `GROQ_EFFORT_MODELS` | no | `openai/gpt-oss-,qwen/qwen3.8-` — name prefixes that accept a graded `reasoning_effort` |
+| `GROQ_CONCURRENCY` | no | `4` — the whole build's budget, shared by authoring and verification |
+| `GROQ_PROBLEMS_PER_CALL` | no | `6` — problems per authoring call. A cost dial, not a latency one |
+| `GROQ_SOLVES_PER_CALL` | no | `5` — problems per verification call. Deliberately smaller: a long shared context is where a solver starts pattern-matching between problems instead of solving each |
 | `NEXT_PUBLIC_TURNSTILE_SITE_KEY` | no | Cloudflare Turnstile site key. Unset, the guest-sign-up check is off entirely and nothing is loaded. Must be set **before** enabling CAPTCHA in Supabase — see below |
 
-The two model variables are comma-separated **preference-ordered chains**: later entries are tried only when earlier ones are rate-limited or overloaded, because free-tier Flash models return 503 in bursts. The strong models lead and the lites catch what falls through — which only works if the tail is alive, and once wasn't: `gemini-2.5-flash` sat at the end of both chains and had started answering 404, so the fallback that was supposed to absorb a rate-limited flash absorbed nothing.
+The three model variables are comma-separated **preference-ordered chains**: later entries are tried only when earlier ones are rate-limited or overloaded, because a busy shared-tier model returns 503 in bursts. The strong model leads and the smaller one catches what falls through — which only works if the tail is alive, and once wasn't: a model sat at the end of both chains and had started answering 404, so the fallback that was supposed to absorb a rate-limited call absorbed nothing.
 
-> [!TIP]
-> Only Flash and Flash-Lite tiers are free. Pointing these at a Pro model works, but stops being free.
+> [!IMPORTANT]
+> `GROQ_VISION_MODELS` is not interchangeable with the other two. Worksheet scanning and study-material uploads send images, and the reasoning models take none — pointing that variable at one does not degrade the reading, it fails the request with a 400.
+
+The last two variables exist because structured output and graded reasoning effort are supported per model rather than account-wide, and sending either to a model that does not take it is a 400. They are matched as **name prefixes**, so a new sibling in the same family is covered without an edit. Both are the kind of fact that changes under a deployment without the code moving, which is why they are configuration rather than constants.
 
 ### How the canonical origin is resolved
 

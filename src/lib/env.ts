@@ -41,11 +41,11 @@ export function supabaseSecretKey(): string {
   );
 }
 
-export function geminiApiKey(): string {
+export function groqApiKey(): string {
   return required(
-    "GEMINI_API_KEY",
-    process.env.GEMINI_API_KEY,
-    "Create a free key at https://aistudio.google.com/apikey (no card required)."
+    "GROQ_API_KEY",
+    process.env.GROQ_API_KEY,
+    "Create a free key at https://console.groq.com/keys (no card required)."
   );
 }
 

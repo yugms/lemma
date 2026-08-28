@@ -11,10 +11,10 @@
     "seed": "tsx --env-file-if-exists=.env.local src/tools/seed-pool/cli.ts"
   },
   "dependencies": {
-    "@google/genai": "^2.13.0",
     "@supabase/ssr": "^0.12.3",
     "@supabase/supabase-js": "^2.110.8",
     "clsx": "^2.1.1",
+    "groq-sdk": "^1.6.0",
     "katex": "^0.18.1",
     "lucide-react": "^1.28.0",
     "nanoid": "^6.0.0",
