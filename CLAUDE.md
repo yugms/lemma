@@ -61,7 +61,7 @@ npx vitest run -t "normalizeMath"               # one test by name
 
 # Live tests self-skip without their key, so `npm run test` stays offline.
 # Run them with env loaded — the live-provider/batching/material/nondrill files
-# need GEMINI_API_KEY, live-account needs SUPABASE_SECRET_KEY:
+# need GROQ_API_KEY, live-account needs SUPABASE_SECRET_KEY:
 node --env-file=.env.local ./node_modules/vitest/vitest.mjs run src/lib/__tests__/live-provider.test.ts
 ```
 
@@ -295,7 +295,7 @@ Unusually for this repo, the seeder writes into a table every student reads *and
 
 1. **It opens no door.** No route, no RLS policy, no client code — the app-side change was four functions gaining `export`. It runs when you type `npm run seed` and never otherwise, so there is no "who else can reach this": nobody can.
 2. **What it hands strangers is problems, not access.** Every row it writes is `status: "active"`, so it lands in everyone's sets. The only thing standing between a wrong problem and a student is the pipeline's own gates — which is why they are reused and not recopied, and why `--verify claude`, one model marking its own homework, is the weak setting.
-3. **The agent is given as little as will still work.** `Read,Write,Edit` and no `Bash`, started inside the cell's own directory, and `childEnv` deletes every credential-*named* variable from what it inherits. So the author never holds `SUPABASE_SECRET_KEY`, which bypasses RLS on the answer keys, or `GEMINI_API_KEY`. Matching the name rather than listing them is the point: it already catches a `VERCEL_OIDC_TOKEN` nothing here put there, and it will catch whatever is added to `.env.local` next year. `ANTHROPIC_*`/`CLAUDE_*` are exempt — stripping those doesn't contain the child, it stops it running.
+3. **The agent is given as little as will still work.** `Read,Write,Edit` and no `Bash`, started inside the cell's own directory, and `childEnv` deletes every credential-*named* variable from what it inherits. So the author never holds `SUPABASE_SECRET_KEY`, which bypasses RLS on the answer keys, or `GROQ_API_KEY`. Matching the name rather than listing them is the point: it already catches a `VERCEL_OIDC_TOKEN` nothing here put there, and it will catch whatever is added to `.env.local` next year. `ANTHROPIC_*`/`CLAUDE_*` are exempt — stripping those doesn't contain the child, it stops it running.
 4. **A string from the database is not trusted as a path.** `cellDir` refuses a `topics.slug` outside `[a-z0-9-]` before it can become part of an `rmSync(..., { recursive: true, force: true })`, which runs at both ends of every cell. The catalog being ours is a fact about the data today; the delete is unrecoverable on any day.
 5. **The brief quotes the pool, and the pool is not entirely ours.** `avoidList` embeds real statements so the author doesn't write them again — and a focus build's statements were steered by a student's own sentence. `buildUserMessage` caps each at 160 characters and `DRIVER_NOTE` says quoted text is material, not instruction, but **neither of those is the defence**; an instruction is poor protection against instructions. The defence is 3 above plus the fact that nothing reaches the table without passing `MixedBatchSchema`, `structuralCheck` and a solve by a model that never saw the workspace.
 
