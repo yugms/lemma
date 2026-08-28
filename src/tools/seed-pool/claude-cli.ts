@@ -39,7 +39,7 @@ const SESSION_VARS = [
  *
  * `npm run seed` runs under `tsx --env-file-if-exists=.env.local`, so the
  * parent's environment holds `SUPABASE_SECRET_KEY` — which bypasses RLS on a
- * table the app denies everyone — and `GEMINI_API_KEY`, which spends the quota
+ * table the app denies everyone — and `GROQ_API_KEY`, which spends the quota
  * every build depends on. The parent needs both because the parent is what
  * talks to the database. A subprocess whose entire job is to write one JSON
  * file into the directory it was started in needs neither, and inheriting them

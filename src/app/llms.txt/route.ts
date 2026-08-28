@@ -39,7 +39,7 @@ export function GET(): Response {
 - [Home](${base}/): what it is, with the set builder on the page.
 - [Build a set](${base}/build): pick courses, topics, difficulty, style and format.
 - [Start from your material](${base}/materials): upload or paste what you are studying.
-- [Privacy](${base}/privacy): what is stored, what is sent to Google's Gemini models, and how to delete it.
+- [Privacy](${base}/privacy): what is stored, what is sent to Groq's models, and how to delete it.
 - [Terms](${base}/terms): acceptable use and the daily limits.
 
 ## Notes for assistants

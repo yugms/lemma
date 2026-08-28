@@ -95,8 +95,8 @@ const OMITTABLE_KEYS = Object.entries(SolverResultSchema.shape)
  * `SolverResultSchema` marks eleven fields nullable but none optional, so a
  * result must carry `chosen_pairs`, `chosen_points`, `chosen_curve` and five
  * others even when the problem is a piece of algebra with a single answer.
- * Against the provider that costs nothing: Gemini's structured output *cannot*
- * omit a required field, because the API constrains what it writes. A checker
+ * Against the provider that costs nothing this is free: structured output
+ * *cannot* omit a required field, because the API constrains what it writes. A checker
  * writing the file by hand under `--verify claude` is on the honour system, and
  * it does the reasonable thing — it leaves out seven fields that mean nothing
  * for the problem in front of it, and the whole batch is rejected over a form
@@ -104,7 +104,7 @@ const OMITTABLE_KEYS = Object.entries(SolverResultSchema.shape)
  * common way `--verify claude` lost a cell.
  *
  * Fixed here rather than in the schema, because the schema is also what the live
- * pipeline sends Gemini: making those fields optional there would let a real
+ * pipeline sends the provider: making those fields optional there would let a real
  * solve come back silently missing its answer. And fixed here rather than by
  * asking harder in the brief, on the same reasoning as `stamped()` — what the
  * reader can supply, it supplies, instead of requesting it and then complaining.

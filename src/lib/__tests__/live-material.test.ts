@@ -3,7 +3,7 @@ import { analyzeMaterial, normalizeDigest } from "../ai/analyze-material";
 import type { TopicInfo } from "../ai/generate";
 
 /**
- * Hits the real Gemini API, so it self-skips without a key. Run it with:
+ * Hits the real Groq API, so it self-skips without a key. Run it with:
  *   node --env-file=.env.local ./node_modules/vitest/vitest.mjs run src/lib/__tests__/live-material.test.ts
  *
  * The offline suite covers what a digest is allowed to *become*; only this can
@@ -40,7 +40,7 @@ const ids = TOPICS.map((t) => t.id);
 const analyze = (pastedText: string, want = "") =>
   analyzeMaterial({ topics: TOPICS, parts: [], pastedText, want });
 
-describe.skipIf(!process.env.GEMINI_API_KEY)("live material analysis", () => {
+describe.skipIf(!process.env.GROQ_API_KEY)("live material analysis", () => {
   it("describes a worksheet without copying it", async () => {
     const raw = await analyze(`Homework 4.2 — Quadratics
 1. Solve x^2 + 7x + 12 = 0 by factoring.

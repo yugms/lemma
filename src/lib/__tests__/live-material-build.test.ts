@@ -18,7 +18,7 @@ import type { TopicInfo } from "../ai/generate";
  *   node --env-file=.env.local ./node_modules/vitest/vitest.mjs run \
  *     src/lib/__tests__/live-material-build.test.ts
  */
-const SKIP = !process.env.SUPABASE_SECRET_KEY || !process.env.GEMINI_API_KEY;
+const SKIP = !process.env.SUPABASE_SECRET_KEY || !process.env.GROQ_API_KEY;
 
 describe.skipIf(SKIP)("building a set from uploaded material", () => {
   let client: ReturnType<typeof createServiceClient> | null = null;

@@ -1,4 +1,9 @@
-import { callStructured, GENERATOR_MODELS, STRICT_SAFETY, type ImagePart } from "@/lib/ai/provider";
+import {
+  callStructured,
+  GENERATOR_MODELS,
+  VISION_MODELS,
+  type ImagePart,
+} from "@/lib/ai/provider";
 import { MATERIAL_SYSTEM_PROMPT } from "@/lib/ai/prompts";
 import {
   MaterialDigestSchema,
@@ -189,7 +194,11 @@ export async function analyzeMaterial({
     : "\n\nThe student wrote no note. Set requested_shift to \"same\" and leave requested_styles and requested_emphasis empty.";
 
   return callStructured({
-    models: GENERATOR_MODELS,
+    // An upload has to be read by a model that takes pictures; a pasted
+    // excerpt does not, and the reasoning chain is the stronger reader of the
+    // two. Choosing per call rather than per caller costs a ternary and keeps
+    // the pasted path on the better model.
+    models: parts.length > 0 ? VISION_MODELS : GENERATOR_MODELS,
     label: "material",
     system: MATERIAL_SYSTEM_PROMPT,
     prompt: `${parts.length > 0 ? `The ${parts.length} file${parts.length === 1 ? "" : "s"} above ${parts.length === 1 ? "is" : "are"} study material a student uploaded. ` : ""}Describe the material so fresh problems can be written in its shape.
@@ -198,7 +207,6 @@ Topics (choose by bracketed number; only ones the material actually covers):
 ${topicLines(topics)}${pastedBlock}${wantBlock}`,
     images: parts.length > 0 ? parts : undefined,
     schema: MaterialDigestSchema,
-    safety: STRICT_SAFETY,
     maxOutputTokens: 8000,
     thinking: "medium",
     // Reading several pages is slower than a text call, and this is the only

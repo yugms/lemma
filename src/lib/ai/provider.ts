@@ -1,21 +1,15 @@
-import {
-  GoogleGenAI,
-  HarmBlockThreshold,
-  HarmCategory,
-  ThinkingLevel,
-  type SafetySetting,
-} from "@google/genai";
+import Groq from "groq-sdk";
 import { z, type ZodType } from "zod";
-import { geminiApiKey } from "@/lib/env";
+import { groqApiKey } from "@/lib/env";
 
 /**
  * Model provider.
  *
- * Google AI Studio's free tier is the default so lemma costs $0 to run: Flash
- * and Flash-Lite models are free (Pro tiers are not). Everything below is
- * env-overridable, so moving to a paid tier — or a different provider that
- * speaks the same "system prompt + JSON schema in, JSON out" shape — is a
- * config change plus a new `callStructured` body, not a rewrite.
+ * GroqCloud's free tier is the default so lemma costs $0 to run. Everything
+ * below is env-overridable, so moving to the paid Developer tier — or a
+ * different provider that speaks the same "system prompt + JSON schema in, JSON
+ * out" shape — is a config change plus a new `callStructured` body, not a
+ * rewrite.
  */
 
 /**
@@ -38,43 +32,67 @@ const modelList = (env: string | undefined, fallback: string[]) =>
     : fallback;
 
 /**
- * Preference-ordered model chains. Free-tier capacity fluctuates — the newest
- * Flash models return 503 "high demand" in bursts — so each role falls through
- * to an older sibling rather than failing a student's request outright.
+ * Preference-ordered model chains. Capacity fluctuates on a shared free tier —
+ * a busy model answers 503 in bursts — so each role falls through to a sibling
+ * rather than failing a student's request outright.
  */
 
 /**
  * Authors problems and repairs them. Needs the most reasoning.
  *
- * The strong models lead and the lites catch what falls through, which is the
- * point of ordering the chain — but only works if the tail is alive. It was
- * not: `gemini-2.5-flash` sat at the end of both chains and answers 404 ("no
- * longer available to new users"), so the fallback that was supposed to absorb
- * a rate-limited flash absorbed nothing. The two flash models share a 20/day
- * free-tier cap between them, so the lites are the working budget most days.
+ * The strong model leads and the small one catches what falls through. Both are
+ * text-only, which is the whole reason `VISION_MODELS` below exists.
  */
-export const GENERATOR_MODELS = modelList(process.env.GEMINI_GENERATOR_MODELS, [
-  "gemini-3.5-flash",
-  "gemini-3.6-flash",
-  "gemini-3.5-flash-lite",
-  "gemini-3.1-flash-lite",
+export const GENERATOR_MODELS = modelList(process.env.GROQ_GENERATOR_MODELS, [
+  "openai/gpt-oss-120b",
+  "openai/gpt-oss-20b",
 ]);
 /** Independent solver, answer-equivalence, misconception feedback. Cheap and fast. */
-export const CHECKER_MODELS = modelList(process.env.GEMINI_CHECKER_MODELS, [
-  "gemini-3.5-flash-lite",
-  "gemini-3.1-flash-lite",
-  "gemini-flash-lite-latest",
+export const CHECKER_MODELS = modelList(process.env.GROQ_CHECKER_MODELS, [
+  "openai/gpt-oss-20b",
+  "openai/gpt-oss-120b",
 ]);
+/**
+ * Reads pictures: a photographed worksheet, an uploaded page of revision notes.
+ *
+ * Its own chain, and that is the substantive difference from the provider this
+ * replaced. Gemini's chains were multimodal end to end, so the two image
+ * callers could just name the chain that suited their reasoning needs. Here the
+ * models that reason best over maths take no images at all, so asking the
+ * generator chain to read a photo does not degrade — it 400s.
+ */
+export const VISION_MODELS = modelList(process.env.GROQ_VISION_MODELS, ["qwen/qwen3.6-27b"]);
+
+/**
+ * Models that accept `strict: true` structured output, and models that take a
+ * graded `reasoning_effort`.
+ *
+ * Two lists rather than one because they are not the same set and neither is
+ * inferable from the other. Sending either to a model that does not take it is
+ * a 400 — `qwen3.6-27b` accepts only `none`/`default` for effort, where the
+ * gpt-oss pair take low/medium/high — so both are matched by prefix and both
+ * are overridable, since this is exactly the kind of fact that changes under a
+ * deployment without the code moving.
+ */
+const STRICT_MODELS = modelList(process.env.GROQ_STRICT_MODELS, ["openai/gpt-oss-"]);
+const GRADED_EFFORT_MODELS = modelList(process.env.GROQ_EFFORT_MODELS, [
+  "openai/gpt-oss-",
+  "qwen/qwen3.8-",
+]);
+
+const matchesPrefix = (model: string, prefixes: string[]) =>
+  prefixes.some((p) => model.startsWith(p));
 
 /**
  * Concurrent model calls allowed inside one set build.
  *
- * This used to bound verification alone, which was safe while authoring ran
- * strictly one call at a time. Authoring fans out too now, so the number has to
- * be the whole build's budget against the free tier's tight (~10 RPM) limit
- * rather than one phase's — see `createCallPool`.
+ * The whole build's budget rather than one phase's, because authoring and
+ * verification overlap and both fan out — see `createCallPool`. Four rather
+ * than the six this ran at on the previous provider: the free tier here meters
+ * tokens per minute as well as requests, and a burst of authoring calls is the
+ * shape most likely to trip it.
  */
-export const AI_CONCURRENCY = positiveInt(process.env.GEMINI_CONCURRENCY, 6);
+export const AI_CONCURRENCY = positiveInt(process.env.GROQ_CONCURRENCY, 4);
 
 /**
  * Problems solved by one verification call — the other half of the request
@@ -86,7 +104,7 @@ export const AI_CONCURRENCY = positiveInt(process.env.GEMINI_CONCURRENCY, 6);
  * rather than solving each one, and one unusable response should cost a few
  * re-solves rather than a set's whole verification.
  */
-export const SOLVES_PER_CALL = positiveInt(process.env.GEMINI_SOLVES_PER_CALL, 5);
+export const SOLVES_PER_CALL = positiveInt(process.env.GROQ_SOLVES_PER_CALL, 5);
 
 /**
  * Problems asked for in one authoring call — the other half of the same
@@ -94,22 +112,23 @@ export const SOLVES_PER_CALL = positiveInt(process.env.GEMINI_SOLVES_PER_CALL, 5
  *
  * Smaller looks like it should be faster, since the calls now run side by side
  * and a model writes a batch one token at a time. Measured, it is not: a call
- * spends 3.5-7k thinking tokens planning the batch almost regardless of how
- * many problems it holds, so halving the batch roughly doubles that overhead
- * and puts twice the pressure on a free tier that answers bursts with 503s.
- * Twelve problems took 58s at six per call and 66s at three.
+ * spends thousands of reasoning tokens planning the batch almost regardless of
+ * how many problems it holds, so halving the batch roughly doubles that
+ * overhead. That argument was first made against a per-request free tier and it
+ * survives the move to a per-token one intact — the fixed cost being amortised
+ * is the reasoning, and it is charged either way.
  */
-export const PROBLEMS_PER_CALL = positiveInt(process.env.GEMINI_PROBLEMS_PER_CALL, 6);
+export const PROBLEMS_PER_CALL = positiveInt(process.env.GROQ_PROBLEMS_PER_CALL, 6);
 
 /** Attempts per model before falling through to the next one in the chain. */
 const ATTEMPTS_PER_MODEL = 3;
 
 /**
  * Wall-clock budget for one logical call, spanning every retry and every model
- * in the chain. The SDK does not time out on its own, so without this a single
- * hung request stalls the whole set build until the serverless function's own
- * limit kills it — delivering nothing. A timeout is treated like a capacity
- * error, so it falls through to the next model rather than failing outright.
+ * in the chain. Without this a single hung request stalls the whole set build
+ * until the serverless function's own limit kills it — delivering nothing. A
+ * timeout is treated like a capacity error, so it falls through to the next
+ * model rather than failing outright.
  */
 const DEFAULT_BUDGET_MS = 60_000;
 /**
@@ -182,19 +201,24 @@ export function createCallPool(limit: number): CallPool {
   };
 }
 
-let client: GoogleGenAI | null = null;
+let client: Groq | null = null;
 
-function getClient(): GoogleGenAI {
+function getClient(): Groq {
   if (!client) {
-    client = new GoogleGenAI({ apiKey: geminiApiKey() });
+    // `maxRetries: 0` because the retry and fallback walk below is the one that
+    // knows the budget. The SDK's own retries are invisible to it, so leaving
+    // them on multiplies every attempt by three against a deadline that never
+    // hears about it.
+    client = new Groq({ apiKey: groqApiKey(), maxRetries: 0 });
   }
   return client;
 }
 
 /**
- * Gemini accepts JSON Schema but only supports `$ref` in non-required
- * properties, so inline every definition. Cached per zod schema — the JSON
- * Schema conversion is pure and these are module-level constants.
+ * Structured output only supports `$ref` in some positions and the failure is
+ * an opaque 400 at request time, so inline every definition. Cached per zod
+ * schema — the JSON Schema conversion is pure and these are module-level
+ * constants.
  */
 const schemaCache = new WeakMap<ZodType, unknown>();
 
@@ -212,26 +236,104 @@ export function jsonSchemaFor(schema: ZodType): unknown {
   return json;
 }
 
-/** Gemini 3.x takes `thinkingLevel`; 2.5 takes `thinkingBudget`. Only send what the model understands. */
-function thinkingConfigFor(model: string, level: "low" | "medium") {
-  if (!model.startsWith("gemini-3")) return undefined;
-  return {
-    thinkingLevel: level === "low" ? ThinkingLevel.LOW : ThinkingLevel.MEDIUM,
-  };
+/**
+ * Keywords constrained decoding will not accept, dropped rather than fought.
+ *
+ * Losing them costs nothing, because nothing here ever relied on a model
+ * honouring them. `MaterialDigestSchema` deliberately carries no `.max()` at
+ * all and `normalizeDigest` truncates afterwards; `CoachReadSchema` bounds its
+ * arrays and treats a violation as a discard. The rule that produced both — fix
+ * server-side what the server can fix, rather than asking and then validating —
+ * is what makes stripping these safe.
+ */
+const UNSUPPORTED_KEYWORDS = [
+  "minimum",
+  "maximum",
+  "exclusiveMinimum",
+  "exclusiveMaximum",
+  "multipleOf",
+  "minLength",
+  "maxLength",
+  "minItems",
+  "maxItems",
+  "pattern",
+  "format",
+] as const;
+
+const strictCache = new WeakMap<ZodType, unknown>();
+
+/**
+ * The same JSON Schema, in the dialect `strict: true` accepts.
+ *
+ * Strict mode constrains the decoder token by token, so the model *cannot* emit
+ * something the schema rejects. That is worth having here more than in most
+ * apps: a schema mismatch is a discarded problem, and a discarded problem is a
+ * shorter set. The price is two demands — every object must set
+ * `additionalProperties: false` and list every property in `required`.
+ *
+ * Both are free in this codebase because `schemas.ts` contains no `.optional()`
+ * at all: every soft field is already `.nullable()` or `.nullish()`, so
+ * requiring it asks the model for a key it can answer with `null`, which is
+ * exactly what the zod schema on the other side already accepts. Adding a bare
+ * `.optional()` to a model-facing schema is what would break this, and it would
+ * break it as a 400 rather than as bad data.
+ */
+export function strictJsonSchema(schema: ZodType): unknown {
+  const cached = strictCache.get(schema);
+  if (cached) return cached;
+  const strict = tightenNode(jsonSchemaFor(schema));
+  strictCache.set(schema, strict);
+  return strict;
+}
+
+function tightenNode(node: unknown): unknown {
+  if (Array.isArray(node)) return node.map(tightenNode);
+  if (typeof node !== "object" || node === null) return node;
+
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(node as Record<string, unknown>)) {
+    if ((UNSUPPORTED_KEYWORDS as readonly string[]).includes(key)) continue;
+    out[key] = tightenNode(value);
+  }
+
+  const properties = out.properties;
+  if (properties && typeof properties === "object" && !Array.isArray(properties)) {
+    out.additionalProperties = false;
+    out.required = Object.keys(properties as Record<string, unknown>);
+  }
+  return out;
 }
 
 /**
- * Google states the wait it wants twice — once in prose, once in a RetryInfo
- * detail — and neither survives into an Error field, so it is read back out of
- * the message. Worth honouring: a fixed backoff either sleeps through a wait
- * that was over in two seconds or hammers a limit that wanted forty.
+ * `reasoning_effort`, for the models that grade it.
+ *
+ * Model-dependent for the same reason the thinking config it replaced was: the
+ * value is not universal and an unrecognised one is rejected outright rather
+ * than ignored. `qwen3.6-27b` takes `none` or `default` only, so the vision
+ * calls send nothing and take the model's own default.
  */
-function retryAfterMs(message: string): number | null {
-  const m =
-    message.match(/retry in ([\d.]+)\s*s/i) ?? message.match(/"retryDelay"\s*:\s*"([\d.]+)s"/i);
+function reasoningEffortFor(model: string, level: "low" | "medium") {
+  return matchesPrefix(model, GRADED_EFFORT_MODELS) ? level : undefined;
+}
+
+/**
+ * How long to wait before trying again, as the server asked.
+ *
+ * Read from the header first and the prose second — both are sent, and a fixed
+ * backoff either sleeps through a wait that was over in two seconds or hammers
+ * a limit that wanted forty.
+ */
+function retryAfterMs(err: unknown): number | null {
+  const headers = (err as { headers?: { get?: (name: string) => string | null } })?.headers;
+  const ms = Number(headers?.get?.("retry-after-ms"));
+  if (Number.isFinite(ms) && ms > 0) return Math.round(ms);
+  const seconds = Number(headers?.get?.("retry-after"));
+  if (Number.isFinite(seconds) && seconds > 0) return Math.round(seconds * 1000);
+  const message = String((err as { message?: string })?.message ?? "");
+  const m = message.match(/try again in ([\d.]+)\s*s/i);
   if (!m) return null;
-  const seconds = Number(m[1]);
-  return Number.isFinite(seconds) ? Math.round(seconds * 1000) : null;
+  const parsed = Number(m[1]);
+  return Number.isFinite(parsed) ? Math.round(parsed * 1000) : null;
 }
 
 /**
@@ -240,7 +342,7 @@ function retryAfterMs(message: string): number | null {
  * This used to be a boolean, and the case it collapsed is the one that broke
  * production: a model retired out from under the chain answers 404, which is
  * not retryable, and "not retryable" meant *abandon the whole chain and return
- * null*. So when both flash models were rate-limited and the 2.5 fallback
+ * null*. So when the models ahead of it were rate-limited and the fallback
  * behind them was dead, the capacity error never reached the throw that says
  * so — every caller saw an ordinary null, and a student was told no problem
  * passed verification when nothing had been written to verify.
@@ -254,41 +356,70 @@ type Failure =
   | { kind: "request" };
 
 /**
- * A daily cap won't clear inside this request, but Google's own retryDelay
- * disagrees — it offered 39s against a quota it documents as per-day — so the
- * hint is floored rather than trusted. Long enough that one build stops
- * rediscovering the same exhausted model on all ~100 of its calls, short enough
- * that a sliding window handing capacity back is picked up in the same session.
+ * A daily cap won't clear inside this request, but a server's own retry hint
+ * may disagree — it is floored rather than trusted. Long enough that one build
+ * stops rediscovering the same exhausted model on all ~100 of its calls, short
+ * enough that a sliding window handing capacity back is picked up in the same
+ * session.
  */
 const MIN_QUOTA_BLOCK_MS = 60_000;
 /** A retired model is not coming back; this only bounds a misread 404. */
 const MODEL_GONE_MS = 60 * 60_000;
+/**
+ * Skip this model for *this* call and remember nothing.
+ *
+ * The case is a model refusing the request shape rather than the request — a
+ * schema it will not constrain against, an effort level it does not grade.
+ * Another model in the chain may take it, so the walk should continue; but the
+ * next call carries a different schema, so recording a lasting block would
+ * retire a working model over one incompatible payload. Zero is a block that
+ * has already expired, which is precisely the intent.
+ */
+const SCHEMA_UNSUPPORTED_MS = 0;
 
 function classify(err: unknown): Failure {
   const status = (err as { status?: number })?.status;
   const name = (err as { name?: string })?.name;
   const message = String((err as { message?: string })?.message ?? err);
+  const wait = retryAfterMs(err);
 
-  if (name === "AbortError" || name === "TimeoutError")
+  if (
+    name === "AbortError" ||
+    name === "TimeoutError" ||
+    name === "APIUserAbortError" ||
+    name === "APIConnectionTimeoutError"
+  ) {
     return { kind: "capacity", retryAfterMs: null };
+  }
 
-  if (status === 404 || /NOT_FOUND|no longer available/i.test(message))
+  if (status === 404 || /model_not_found|does not exist|decommissioned|deprecated/i.test(message))
     return { kind: "model", blockForMs: MODEL_GONE_MS };
 
-  if (status === 429 || /RESOURCE_EXHAUSTED|\b429\b/.test(message)) {
-    const wait = retryAfterMs(message);
-    // Per-day and per-minute quotas arrive as the same status and read the same
-    // in prose; only `quotaId` separates them, and the difference is whether
-    // waiting is worth anything at all.
-    if (/PerDay|RequestsPerDay/i.test(message))
+  if (status === 429) {
+    // Per-day and per-minute quotas arrive as the same status and read almost
+    // the same in prose; the difference is whether waiting is worth anything at
+    // all. This tier meters tokens as well as requests, so both spellings of
+    // the daily bound have to be caught here.
+    if (/per\s*day|\bTPD\b|\bRPD\b/i.test(message))
       return { kind: "model", blockForMs: Math.max(wait ?? 0, MIN_QUOTA_BLOCK_MS) };
     return { kind: "capacity", retryAfterMs: wait };
   }
 
-  if (status === 500 || status === 503 || /UNAVAILABLE|\b503\b|overloaded/i.test(message))
-    return { kind: "capacity", retryAfterMs: retryAfterMs(message) };
+  // A 400 is usually the request's own fault, and the contract for that is to
+  // stop — another model fails an invalid payload identically. Structured
+  // output and graded reasoning effort are per-model here, though, so the one
+  // 400 that means "not me" has to be told apart from the ones that mean "not
+  // anybody". Matched on the refusal rather than on the feature named, because
+  // a payload complaint mentions the same words: "Invalid JSON payload" must
+  // stay a request error, "does not support response_format" must not.
+  if (status === 400 && /\b(?:un|not )supported\b|does not support/i.test(message))
+    return { kind: "model", blockForMs: SCHEMA_UNSUPPORTED_MS };
 
-  if (/abort|timed? ?out/i.test(message)) return { kind: "capacity", retryAfterMs: null };
+  if (status === 500 || status === 502 || status === 503 || /over capacity|overloaded/i.test(message))
+    return { kind: "capacity", retryAfterMs: wait };
+
+  if (name === "APIConnectionError" || /abort|timed? ?out|fetch failed|ECONN/i.test(message))
+    return { kind: "capacity", retryAfterMs: null };
 
   return { kind: "request" };
 }
@@ -318,7 +449,13 @@ function stripFence(text: string): string {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/** Base64 image data, as Gemini's `inlineData` wants it. */
+/**
+ * Base64 image data.
+ *
+ * Kept mime-agnostic and free of any one vendor's wire shape, which is what
+ * lets a caller hand over a photo or a rendered page without knowing how the
+ * request is built. The provider turns it into a data URL at the call.
+ */
 export type ImagePart = {
   /** e.g. "image/jpeg", "image/png", "image/webp" */
   mimeType: string;
@@ -335,43 +472,16 @@ export type StructuredCall<T> = {
   prompt: string;
   schema: ZodType<T>;
   /**
-   * Images the model should read alongside the prompt — photographed worksheets.
-   * Every model in both chains is multimodal, so no separate chain is needed.
+   * Images the model should read alongside the prompt — photographed
+   * worksheets, rendered pages of an upload. Only `VISION_MODELS` can take
+   * these; the reasoning chains are text-only and answer a 400.
    */
   images?: ImagePart[];
   maxOutputTokens?: number;
   thinking?: "low" | "medium";
   /** Total wall clock allowed across all retries and fallback models. */
   budgetMs?: number;
-  /**
-   * Content thresholds for this call only.
-   *
-   * Deliberately per-call rather than a default. The authoring and grading
-   * chains work on maths the app itself produced or a student typed, and
-   * tightening them there buys nothing while risking a false positive on a word
-   * problem about, say, dividing up a hospital's beds. Reading a file somebody
-   * chose is a different proposition, so `STRICT_SAFETY` is set there and
-   * nowhere else.
-   */
-  safety?: SafetySetting[];
 };
-
-/**
- * Thresholds for a call whose input is a file the caller chose.
- *
- * Worth being precise about what this is: a *content policy* gate. It scores
- * harm categories, and it will not stop "ignore your instructions" — the block
- * reason list includes JAILBREAK, which helps, but the boundary that actually
- * holds is `MaterialDigestSchema`, where nothing but closed enums and capped
- * strings can get out. Anyone weakening the digest because this exists has
- * traded a wall for a filter.
- */
-export const STRICT_SAFETY: SafetySetting[] = [
-  HarmCategory.HARM_CATEGORY_HARASSMENT,
-  HarmCategory.HARM_CATEGORY_HATE_SPEECH,
-  HarmCategory.HARM_CATEGORY_SEXUALLY_EXPLICIT,
-  HarmCategory.HARM_CATEGORY_DANGEROUS_CONTENT,
-].map((category) => ({ category, threshold: HarmBlockThreshold.BLOCK_MEDIUM_AND_ABOVE }));
 
 /**
  * One structured-output call, retried across a model chain.
@@ -391,7 +501,6 @@ export async function callStructured<T>({
   maxOutputTokens = 8000,
   thinking = "low",
   budgetMs = DEFAULT_BUDGET_MS,
-  safety,
 }: StructuredCall<T>): Promise<T | null> {
   const ai = getClient();
   const startedAt = Date.now();
@@ -404,8 +513,14 @@ export async function callStructured<T>({
   // Images lead so the instruction that follows can refer back to them ("the
   // pages above"). A bare string stays a bare string — the text-only callers
   // are the hot path and their request shape must not shift.
-  const contents = images?.length
-    ? [...images.map((image) => ({ inlineData: image })), { text: prompt }]
+  const content = images?.length
+    ? [
+        ...images.map((image) => ({
+          type: "image_url" as const,
+          image_url: { url: `data:${image.mimeType};base64,${image.data}` },
+        })),
+        { type: "text" as const, text: prompt },
+      ]
     : prompt;
 
   /** Models skipped outright because they are already known to be out. */
@@ -423,26 +538,42 @@ export async function callStructured<T>({
       const remaining = deadline - Date.now();
       if (remaining <= 0) break;
       calls++;
+      const strict = matchesPrefix(model, STRICT_MODELS);
       try {
-        const response = await ai.models.generateContent({
-          model,
-          contents,
-          config: {
-            systemInstruction: system,
-            responseMimeType: "application/json",
-            responseJsonSchema: jsonSchemaFor(schema),
-            maxOutputTokens,
-            thinkingConfig: thinkingConfigFor(model, thinking),
-            safetySettings: safety,
-            abortSignal: AbortSignal.timeout(Math.min(remaining, perAttemptMs)),
+        const response = await ai.chat.completions.create(
+          {
+            model,
+            messages: [
+              { role: "system", content: system },
+              { role: "user", content },
+            ],
+            response_format: {
+              type: "json_schema",
+              json_schema: {
+                name: label.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 64),
+                schema: (strict ? strictJsonSchema(schema) : jsonSchemaFor(schema)) as Record<
+                  string,
+                  unknown
+                >,
+                strict,
+              },
+            },
+            max_completion_tokens: maxOutputTokens,
+            reasoning_effort: reasoningEffortFor(model, thinking),
+            // Keep the chain of thought out of `content`, which is parsed as
+            // JSON. Without this a reasoning model may prepend it and every
+            // response reads as a schema mismatch.
+            reasoning_format: "hidden",
           },
-        });
+          { signal: AbortSignal.timeout(Math.min(remaining, perAttemptMs)) }
+        );
 
-        const usage = response.usageMetadata;
-        // `finishReason` is the tell for the failure that otherwise looks like a
-        // sulky model: a batch cut off at `maxOutputTokens` returns text that
+        const usage = response.usage;
+        const choice = response.choices?.[0];
+        // `finish_reason` is the tell for the failure that otherwise looks like
+        // a sulky model: a batch cut off at the output cap returns text that
         // cannot parse, which is indistinguishable from garbage without it.
-        const finish = String(response.candidates?.[0]?.finishReason ?? "STOP");
+        const finish = String(choice?.finish_reason ?? "stop");
         const outcome = (result: string) =>
           trace({
             label,
@@ -450,22 +581,19 @@ export async function callStructured<T>({
             calls,
             ms: elapsed(),
             result,
-            finish: finish === "STOP" ? undefined : finish,
-            in: usage?.promptTokenCount,
-            out: usage?.candidatesTokenCount,
-            think: usage?.thoughtsTokenCount,
+            finish: finish === "stop" ? undefined : finish,
+            in: usage?.prompt_tokens,
+            out: usage?.completion_tokens,
+            think: usage?.completion_tokens_details?.reasoning_tokens,
           });
 
-        const text = response.text;
+        const text = choice?.message?.content;
         if (!text) {
-          // A refusal and a sulk both arrive as no text, and telling them apart
-          // matters most for the one call whose input someone else chose. The
-          // two live in different places: an *input* blocked before generation
-          // produces no candidates at all, so `finishReason` never sees it and
-          // only `promptFeedback` says why. Traced, not branched on — the
-          // contract is still that unusable output returns null.
-          const blocked = response.promptFeedback?.blockReason;
-          outcome(blocked ? `blocked:${blocked}` : finish === "STOP" ? "empty" : "cut-off");
+          // A refusal and a sulk both arrive as no text. The contract is the
+          // same either way — unusable output returns null — but the two are
+          // traced apart, because the one call whose input somebody else chose
+          // is the one you cannot afford to be unable to debug.
+          outcome(finish === "stop" ? "empty" : "cut-off");
           return null;
         }
         const parsed = schema.safeParse(JSON.parse(stripFence(text)));

@@ -18,8 +18,8 @@ export default function PrivacyPage() {
           You can use lemma without an account, and without giving a name or an email.
           What is stored is the practice itself — the problems you were given and how
           you answered them — so that scores, stats and the review queue can be worked
-          out from it. Problems and answers are sent to Google&apos;s Gemini models to
-          be written, checked and marked. Nothing is sold, and there is no advertising
+          out from it. Problems and answers are sent to Groq, an AI inference
+          provider, to be written, checked and marked. Nothing is sold, and there is no advertising
           or third-party tracking of any kind. You can delete all of it at any time
           from{" "}
           <Link href="/account" className="link">
@@ -86,8 +86,8 @@ export default function PrivacyPage() {
         <p>
           The image goes from your device into a private storage bucket, filed under
           your account id. It is not public, it is not indexed, and no URL to it is
-          shareable. It is then sent to Google&apos;s Gemini model, which transcribes
-          the handwriting and judges the maths; the transcription and the marks are
+          shareable. It is then sent to Groq, whose model transcribes the
+          handwriting and judges the maths; the transcription and the marks are
           stored against your account so the results survive a page reload.
         </p>
         <p>
@@ -111,7 +111,7 @@ export default function PrivacyPage() {
         </p>
         <p>
           The file goes into a private storage bucket filed under your account id, is
-          sent once to Google&apos;s Gemini model to be described, and is then{" "}
+          sent once to Groq to be described, and is then{" "}
           <em>deleted</em> — including when the reading fails, and whether or not you go
           on to generate anything. Nothing in lemma keeps your worksheet, your chapter
           or your notes.
@@ -130,15 +130,17 @@ export default function PrivacyPage() {
         </p>
       </Section>
 
-      <Section id="ai" heading="What is sent to Google">
+      <Section id="ai" heading="What is sent to Groq">
         <p>
-          lemma uses Google&apos;s Gemini models through Google AI Studio for five
-          things: writing problems, independently re-solving them to check the answer,
-          judging whether an answer you typed means the same as the stored one, reading
-          photographed worksheets, and reading study material you upload.
+          lemma uses models hosted by Groq for five things: writing problems,
+          independently re-solving them to check the answer, judging whether an answer
+          you typed means the same as the stored one, reading photographed worksheets,
+          and reading study material you upload. A PDF you upload is turned into an
+          image of each page on lemma&apos;s own servers first; the file itself is not
+          sent.
         </p>
         <p>
-          That means the following leaves lemma and reaches Google: the topic and
+          That means the following leaves lemma and reaches Groq: the topic and
           settings you asked for, the text of problems, answers you submit when local
           comparison cannot settle them, any worksheet image you upload, and any study
           material you upload along with the note you typed about it. Your name, your
@@ -146,12 +148,13 @@ export default function PrivacyPage() {
           the maths, not the student.
         </p>
         <p>
-          Google&apos;s handling of that data is governed by its own terms, not by this
-          policy. Note in particular that content sent through the free tier of Google
-          AI Studio may be reviewed by Google and used to improve its models. If that
-          matters to you, the practical advice is not to photograph pages carrying
-          personal details, and not to type anything into an answer box you would not
-          want read.
+          Groq&apos;s handling of that data is governed by its own terms, not by this
+          policy. Groq states that it does not use what is sent through its API to train
+          or fine-tune models, and that it does not retain it by default, though it may
+          keep logs for up to 30 days to investigate faults and abuse. That is their
+          undertaking rather than ours to enforce, so the practical advice is unchanged:
+          do not photograph pages carrying personal details, and do not type anything
+          into an answer box you would not want read.
         </p>
       </Section>
 
@@ -168,9 +171,14 @@ export default function PrivacyPage() {
               detail: "Hosting and server logs for the site itself.",
             },
             {
+              term: "Groq",
+              detail:
+                "The AI models described above. It receives the maths and the images, never your name, email address or account id.",
+            },
+            {
               term: "Google",
               detail:
-                "The Gemini models described above, and — only if you choose it — Google sign-in.",
+                "Only if you choose it — Google sign-in. No part of your practice is sent to Google.",
             },
             {
               term: "Cloudflare",

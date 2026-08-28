@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { jsonSchemaFor } from "../ai/provider";
+import { jsonSchemaFor, strictJsonSchema } from "../ai/provider";
 import {
   batchSchemaFor,
   repairSchemaFor,
@@ -13,25 +13,26 @@ import {
 } from "../ai/schemas";
 
 /**
- * Gemini only supports `$ref` inside non-required properties, so every schema
- * we send must be fully inlined. A regression here fails at request time with
- * an opaque 400, so assert it up front.
+ * Structured output only supports `$ref` in some positions, so every schema we
+ * send must be fully inlined. A regression here fails at request time with an
+ * opaque 400, so assert it up front.
  */
+const schemas = [
+  // Keyed off generation kinds, not formats: `graph` is authored as three
+  // separate schemas and each one is sent to a model on its own.
+  ...GENERATION_KINDS.map((k) => [`batch:${k}`, batchSchemaFor(k)] as const),
+  ...GENERATION_KINDS.map((k) => [`repair:${k}`, repairSchemaFor(k)] as const),
+  // The mixed-format batch is a discriminated union of every shape, which is
+  // exactly where zod would reach for `$ref` if it were going to.
+  ["mixed-batch", MixedBatchSchema] as const,
+  ["solver", SolverResultSchema] as const,
+  ["feedback", FeedbackResultSchema] as const,
+  ["equivalence", EquivalenceResultSchema] as const,
+  ["coach", CoachReadSchema] as const,
+  ["material", MaterialDigestSchema] as const,
+];
+
 describe("model JSON schemas", () => {
-  const schemas = [
-    // Keyed off generation kinds, not formats: `graph` is authored as three
-    // separate schemas and each one is sent to a model on its own.
-    ...GENERATION_KINDS.map((k) => [`batch:${k}`, batchSchemaFor(k)] as const),
-    ...GENERATION_KINDS.map((k) => [`repair:${k}`, repairSchemaFor(k)] as const),
-    // The mixed-format batch is a discriminated union of every shape, which is
-    // exactly where zod would reach for `$ref` if it were going to.
-    ["mixed-batch", MixedBatchSchema] as const,
-    ["solver", SolverResultSchema] as const,
-    ["feedback", FeedbackResultSchema] as const,
-    ["equivalence", EquivalenceResultSchema] as const,
-    ["coach", CoachReadSchema] as const,
-    ["material", MaterialDigestSchema] as const,
-  ];
 
   it("are inlined, self-contained, and carry no $schema", () => {
     for (const [name, schema] of schemas) {
@@ -99,11 +100,11 @@ describe("model JSON schemas", () => {
 
   /**
    * Observed against the live model: shown "Format: graph_points" in the
-   * prompt, it wrote that string into both `format` and `response_kind`. Gemini
-   * does not enforce `const`, so the literals came back wrong and a completely
-   * correct problem — right plot, right integer points — was thrown away by
-   * validation. Both fields are decided by which schema was requested, so they
-   * are stamped rather than trusted.
+   * prompt, it wrote that string into both `format` and `response_kind`. A
+   * model shown a `const` may not honour it, so the literals came back wrong
+   * and a completely correct problem — right plot, right integer points — was
+   * thrown away by validation. Both fields are decided by which schema was
+   * requested, so they are stamped rather than trusted.
    */
   it("stamps format and response_kind rather than trusting the model", () => {
     const authored = {
@@ -175,6 +176,83 @@ describe("model JSON schemas", () => {
         "chosen_points",
         "chosen_curve",
       ])
+    );
+  });
+});
+
+/**
+ * `strict: true` constrains the decoder, so the model cannot emit something the
+ * schema rejects — which is worth having when a mismatch costs a problem and a
+ * short set. It is only accepted on a schema where every object closes itself
+ * and requires all of its properties, and the walker has to hold for every
+ * schema we send or the call 400s on a payload that looked fine locally.
+ */
+describe("strict-mode JSON schemas", () => {
+  type Node = Record<string, unknown>;
+
+  const walk = (node: unknown, visit: (n: Node) => void): void => {
+    if (Array.isArray(node)) return node.forEach((n) => walk(n, visit));
+    if (typeof node !== "object" || node === null) return;
+    visit(node as Node);
+    for (const value of Object.values(node as Node)) walk(value, visit);
+  };
+
+  it("close every object and require every property", () => {
+    for (const [name, schema] of schemas) {
+      walk(strictJsonSchema(schema), (node) => {
+        const props = node.properties;
+        if (!props || typeof props !== "object" || Array.isArray(props)) return;
+        expect(node.additionalProperties, `${name} leaves an object open`).toBe(false);
+        expect(node.required, `${name} under-requires an object`).toEqual(
+          Object.keys(props as Node)
+        );
+      });
+    }
+  });
+
+  it("drop the keywords constrained decoding will not take", () => {
+    const banned = [
+      "minimum",
+      "maximum",
+      "exclusiveMinimum",
+      "exclusiveMaximum",
+      "multipleOf",
+      "minLength",
+      "maxLength",
+      "minItems",
+      "maxItems",
+      "pattern",
+      "format",
+    ];
+    for (const [name, schema] of schemas) {
+      walk(strictJsonSchema(schema), (node) => {
+        for (const key of banned) {
+          expect(key in node, `${name} still carries ${key}`).toBe(false);
+        }
+      });
+    }
+  });
+
+  /**
+   * The reason requiring everything is safe: `schemas.ts` has no `.optional()`
+   * in it. Every soft field is `.nullable()` or `.nullish()`, so demanding the
+   * key asks for one the model can answer with `null` — which the zod schema on
+   * the other side already accepts. A bare `.optional()` added to a
+   * model-facing schema is what would break this, and it would break it as an
+   * opaque 400 rather than as bad data, so pin it here.
+   */
+  it("leave a nullable field able to answer null", () => {
+    const json = strictJsonSchema(SolverResultSchema) as {
+      properties: { issue: { type?: unknown; anyOf?: unknown[] } };
+      required: string[];
+    };
+    expect(json.required).toContain("issue");
+    const issue = json.properties.issue;
+    const admitsNull =
+      (Array.isArray(issue.type) && issue.type.includes("null")) ||
+      JSON.stringify(issue).includes('"null"');
+    expect(admitsNull, "a required field the model must be able to skip cannot express null").toBe(
+      true
     );
   });
 });

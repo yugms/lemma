@@ -60,7 +60,7 @@ It also stops itself if something is actually broken: three cells in a row that 
 
 Two flags, deliberately not one, because they are not the same trade.
 
-**`--verify` decides who re-solves each batch.** `gemini` (the default) uses `solveBatch` — the pipeline's own solver, a different model that never sees the workspace, at roughly three requests per twelve problems. `claude` spends no provider quota at all and is weaker: an author and a solver that are the same model share their blind spots, which is the same objection that makes Gemini-writes-Gemini-checks worth distrusting in the first place. The isolation there is a directory holding the statements and nothing else, plus a brief that says so — not a sandbox.
+**`--verify` decides who re-solves each batch.** `groq` (the default) uses `solveBatch` — the pipeline's own solver, a different model that never sees the workspace, at roughly three requests per twelve problems. `claude` spends no provider quota at all and is weaker: an author and a solver that are the same model share their blind spots, which is the same objection that makes one model marking its own homework worth distrusting in the first place. The isolation there is a directory holding the statements and nothing else, plus a brief that says so — not a sandbox.
 
 **`--equivalence` decides who settles a prose answer.** Local comparison can never do better than "uncertain" on text, which is every `proof`, `conceptual` and `error_analysis` problem — three of the four styles `auto` writes by default. `ai` (the default) spends one provider call. `claude` asks a subprocess. `defer` writes the question out for a person, and in an unattended run that means *dropping* every one of those problems.
 
@@ -75,9 +75,9 @@ npm run seed -- auto --verify claude --equivalence claude
 
 ...and it keeps all four styles, where `--equivalence defer` would leave you only `word`.
 
-The requests `gemini` verification costs are worth putting next to what they buy: a pool problem is authored once and reused for as long as it lives, against the five requests a build spends every time it has to write one from scratch.
+The requests `groq` verification costs are worth putting next to what they buy: a pool problem is authored once and reused for as long as it lives, against the five requests a build spends every time it has to write one from scratch.
 
-One asymmetry between them is worth knowing, because it looked like a Claude failure and wasn't. `SolverResultSchema` marks eleven fields nullable and none optional, so a result has to carry `chosen_pairs`, `chosen_curve` and six others even on a problem where they mean nothing. Gemini cannot leave one out — the structured-output API constrains what it writes — but a checker writing the file by hand reasonably omits them, and the whole batch was then rejected over blank fields rather than a wrong answer. `fillOmittedNulls` supplies them at read time, on the same principle as `stamped()`: what the reader can fill in, it fills in rather than asking for and then complaining about. It only fills fields that are *absent*, and the fields that say whether a solve happened at all — the answer, `is_well_posed`, `problem_number` — aren't nullable, so they can't be filled and a result missing one still fails.
+One asymmetry between them is worth knowing, because it looked like a Claude failure and wasn't. `SolverResultSchema` marks eleven fields nullable and none optional, so a result has to carry `chosen_pairs`, `chosen_curve` and six others even on a problem where they mean nothing. The provider cannot leave one out — the structured-output API constrains what it writes — but a checker writing the file by hand reasonably omits them, and the whole batch was then rejected over blank fields rather than a wrong answer. `fillOmittedNulls` supplies them at read time, on the same principle as `stamped()`: what the reader can fill in, it fills in rather than asking for and then complaining about. It only fills fields that are *absent*, and the fields that say whether a solve happened at all — the answer, `is_well_posed`, `problem_number` — aren't nullable, so they can't be filled and a result missing one still fails.
 
 ### Which Claude
 
@@ -89,7 +89,7 @@ Splitting them is worth it because the two jobs aren't the same difficulty. Writ
 npm run seed -- auto --author-model opus --check-model haiku --verify claude --equivalence claude
 ```
 
-That also buys back a little of what `--verify claude` gives up, since two models that were trained differently fail in somewhat different places. Only a little: same family, related training, nothing like the independence `--verify gemini` gets structurally.
+That also buys back a little of what `--verify claude` gives up, since two models that were trained differently fail in somewhat different places. Only a little: same family, related training, nothing like the independence `--verify groq` gets structurally.
 
 ### How a prose answer actually gets settled
 
@@ -99,7 +99,7 @@ Every way that can go wrong ends in *fewer answers*, never wrong ones. A subproc
 
 ### What the subprocess gets
 
-`Read`, `Write` and `Edit` — no shell — started inside the cell's own directory, and **none of your keys**. The run itself needs `SUPABASE_SECRET_KEY` and `GEMINI_API_KEY`; the author and the checker write a JSON file and need neither, so `childEnv` strips anything credential-named (and anything whose *value* carries a credential, which is how a `DATABASE_URL` hides one) out of what they inherit, leaving only what `claude` uses to sign in.
+`Read`, `Write` and `Edit` — no shell — started inside the cell's own directory, and **none of your keys**. The run itself needs `SUPABASE_SECRET_KEY` and `GROQ_API_KEY`; the author and the checker write a JSON file and need neither, so `childEnv` strips anything credential-named (and anything whose *value* carries a credential, which is how a `DATABASE_URL` hides one) out of what they inherit, leaving only what `claude` uses to sign in.
 
 ### What to expect
 

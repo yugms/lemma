@@ -6,27 +6,19 @@ const seen: string[] = [];
 /** model -> what that model should do when called. */
 const behaviour = new Map<string, () => unknown>();
 
-const generateContent = vi.fn(async ({ model }: { model: string }) => {
+const create = vi.fn(async ({ model }: { model: string }) => {
   seen.push(model);
   const act = behaviour.get(model);
   if (!act) throw new Error(`no behaviour registered for ${model}`);
   return act();
 });
 
-vi.mock("@google/genai", () => ({
-  GoogleGenAI: class {
-    models = { generateContent };
+vi.mock("groq-sdk", () => ({
+  default: class {
+    chat = { completions: { create } };
   },
-  HarmBlockThreshold: { BLOCK_MEDIUM_AND_ABOVE: "BLOCK_MEDIUM_AND_ABOVE" },
-  HarmCategory: {
-    HARM_CATEGORY_HARASSMENT: "HARM_CATEGORY_HARASSMENT",
-    HARM_CATEGORY_HATE_SPEECH: "HARM_CATEGORY_HATE_SPEECH",
-    HARM_CATEGORY_SEXUALLY_EXPLICIT: "HARM_CATEGORY_SEXUALLY_EXPLICIT",
-    HARM_CATEGORY_DANGEROUS_CONTENT: "HARM_CATEGORY_DANGEROUS_CONTENT",
-  },
-  ThinkingLevel: { LOW: "LOW", MEDIUM: "MEDIUM" },
 }));
-vi.mock("@/lib/env", () => ({ geminiApiKey: () => "test-key" }));
+vi.mock("@/lib/env", () => ({ groqApiKey: () => "test-key" }));
 
 const { callStructured, clearModelBlocks } = await import("@/lib/ai/provider");
 
@@ -34,37 +26,43 @@ const schema = z.object({ ok: z.boolean() });
 const ask = (models: string[]) =>
   callStructured({ models, system: "s", prompt: "p", schema, budgetMs: 5_000 });
 
-const ok = () => ({ text: JSON.stringify({ ok: true }), candidates: [{ finishReason: "STOP" }] });
+const ok = () => ({
+  choices: [{ message: { content: JSON.stringify({ ok: true }) }, finish_reason: "stop" }],
+});
+
+/**
+ * An error in the shape the SDK throws: a status, and real `Headers` — the
+ * retry hint is read off those now rather than scraped out of the prose, so a
+ * fixture that omits them is not exercising the same code.
+ */
+const apiError = (status: number, message: string, headers: Record<string, string> = {}) =>
+  Object.assign(new Error(message), { status, headers: new Headers(headers) });
 
 /** The 404 a model retired out from under the chain returns. */
 const retired = (model: string) =>
-  Object.assign(new Error(`This model models/${model} is no longer available to new users.`), {
-    status: 404,
-  });
+  apiError(404, `The model \`${model}\` has been decommissioned and is no longer supported.`);
 
-/** The 429 the free tier returns once a model's daily request cap is spent. */
+/** The 429 the free tier returns once a model's daily allowance is spent. */
 const dailyQuota = () =>
-  Object.assign(
-    new Error(
-      "You exceeded your current quota. Quota exceeded for metric: " +
-        "generativelanguage.googleapis.com/generate_content_free_tier_requests, " +
-        'quotaId: "GenerateRequestsPerDayPerProjectPerModel-FreeTier". Please retry in 39.4s'
-    ),
-    { status: 429 }
+  apiError(
+    429,
+    "Rate limit reached for model `x` in organization `org_1` service tier `on_demand` " +
+      "on tokens per day (TPD): Limit 100000, Used 100000. Please try again in 39.4s.",
+    { "retry-after": "39" }
   );
 
-const overloaded = () => Object.assign(new Error("The model is overloaded."), { status: 503 });
+const overloaded = () => apiError(503, "Service Unavailable: the model is over capacity.");
 
 beforeEach(() => {
   seen.length = 0;
   behaviour.clear();
-  generateContent.mockClear();
+  create.mockClear();
   clearModelBlocks();
 });
 
 describe("model chain walk", () => {
-  // The production failure: `gemini-2.5-flash` sat at the tail of both chains
-  // and answers 404. A non-retryable error abandoned the whole chain, so the
+  // The production failure: a retired model sat at the tail of both chains and
+  // answered 404. A non-retryable error abandoned the whole chain, so the
   // models behind it were never reached and — worse — the capacity throw never
   // fired, leaving callers a null they read as "the model wrote rubbish".
   it("keeps going when a model has been retired", async () => {
@@ -84,7 +82,9 @@ describe("model chain walk", () => {
     behaviour.set("fresh", ok);
 
     await expect(ask(["spent", "fresh"])).resolves.toEqual({ ok: true });
-    // One attempt, not three: waiting cannot return a daily allowance.
+    // One attempt, not three: waiting cannot return a daily allowance. This
+    // tier meters tokens per day as well as requests, and both spellings have
+    // to land here rather than in the retry loop.
     expect(seen).toEqual(["spent", "fresh"]);
   });
 
@@ -113,6 +113,34 @@ describe("model chain walk", () => {
     // minute a failing build used to spend re-proving the same 429.
     expect(seen).toEqual(["spent", "fresh", "fresh"]);
   });
+
+  // Structured-output support varies by model here in a way it did not on the
+  // previous provider, so "this model won't take that schema" has to walk on
+  // where "this payload is malformed" still stops. Both are 400s.
+  it("moves to the next model when one refuses the request shape", async () => {
+    behaviour.set("plain", () => {
+      throw apiError(400, "response_format `json_schema` is not supported by model `plain`.");
+    });
+    behaviour.set("capable", ok);
+
+    await expect(ask(["plain", "capable"])).resolves.toEqual({ ok: true });
+    expect(seen).toEqual(["plain", "capable"]);
+  });
+
+  it("does not retire a model over one schema it would not take", async () => {
+    behaviour.set("plain", () => {
+      throw apiError(400, "reasoning_effort is not supported by model `plain`.");
+    });
+    behaviour.set("capable", ok);
+    await ask(["plain", "capable"]);
+
+    // A later call carries a different schema, so the refusal says nothing
+    // about it. Blocking here would retire a working model over one payload.
+    behaviour.set("plain", ok);
+    seen.length = 0;
+    await expect(ask(["plain", "capable"])).resolves.toEqual({ ok: true });
+    expect(seen).toEqual(["plain"]);
+  });
 });
 
 describe("what reaches the caller", () => {
@@ -139,10 +167,10 @@ describe("what reaches the caller", () => {
   });
 
   it("returns null on a bad request without trying the rest of the chain", async () => {
-    // Another model would fail an invalid schema identically, so walking on
+    // Another model would fail an invalid payload identically, so walking on
     // just spends the budget to arrive at the same answer.
     behaviour.set("first", () => {
-      throw Object.assign(new Error("Invalid JSON payload received."), { status: 400 });
+      throw apiError(400, "Invalid JSON payload received.");
     });
     behaviour.set("second", ok);
 
@@ -152,10 +180,19 @@ describe("what reaches the caller", () => {
 
   it("returns null when a model answers with unusable text", async () => {
     behaviour.set("sloppy", () => ({
-      text: "not json at all",
-      candidates: [{ finishReason: "STOP" }],
+      choices: [{ message: { content: "not json at all" }, finish_reason: "stop" }],
     }));
 
     await expect(ask(["sloppy"])).resolves.toBeNull();
+  });
+
+  it("returns null when a batch is cut off at the output cap", async () => {
+    // The failure that otherwise looks like a sulky model: truncated JSON is
+    // indistinguishable from garbage without `finish_reason`.
+    behaviour.set("truncated", () => ({
+      choices: [{ message: { content: "" }, finish_reason: "length" }],
+    }));
+
+    await expect(ask(["truncated"])).resolves.toBeNull();
   });
 });

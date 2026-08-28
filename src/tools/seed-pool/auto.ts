@@ -16,7 +16,7 @@
  * **Who checks the work is the one real decision here**, and it is two flags,
  * kept apart because they are not the same trade:
  *
- * - `--verify` decides who re-solves each batch. `gemini` (default) uses
+ * - `--verify` decides who re-solves each batch. `groq` (default) uses
  *   `solveBatch`, the pipeline's own checker: a different model that never sees
  *   the workspace, so the independence is structural. It costs provider
  *   requests — roughly three per twelve problems — but a pool problem is
@@ -24,8 +24,8 @@
  *   every time a build has to write one. `claude` runs a second subprocess in a
  *   directory holding the statements and nothing else. It spends no provider
  *   quota and it is weaker: an author and a solver that are the same model
- *   share their blind spots, which is the objection that makes
- *   Gemini-writes-Gemini-checks worth distrusting in the first place. Isolation
+ *   share their blind spots, which is the objection that makes one model
+ *   marking its own homework worth distrusting in the first place. Isolation
  *   here is the directory and the brief, not a sandbox.
  * - `--equivalence` decides who settles "are these two the same answer, written
  *   differently?" — the question every prose answer ends at. `claude` is a far
@@ -214,7 +214,7 @@ export type AutoOptions = {
   /** Run until stopped rather than until `minutes` is up. */
   forever: boolean;
   jobs: number;
-  verify: "gemini" | "claude";
+  verify: "groq" | "claude";
   equivalence: "ai" | "defer" | "claude";
   /**
    * Which Claude writes, and which one marks. Resolved by the CLI, where
@@ -227,7 +227,7 @@ export type AutoOptions = {
    * work, and a smaller model does them faster, cheaper, and — being trained
    * differently enough to fail in different places — slightly further from the
    * author's own blind spots. Slightly: same family, related training, nothing
-   * like the independence `--verify gemini` gets structurally.
+   * like the independence `--verify groq` gets structurally.
    */
   authorModel?: string;
   checkModel?: string;
@@ -304,7 +304,7 @@ async function seedCell(
   if (problems.length === 0) return nothing("nothing survived validation");
 
   const solved =
-    opts.verify === "gemini"
+    opts.verify === "groq"
       ? await solveBatch(problems)
       : await solveWithClaude(problems, solveDir, opts, deadline, log);
   if (solved === null) return nothing("checker failed", problems.length);
@@ -462,7 +462,7 @@ export async function runAuto(db: SupabaseClient, opts: AutoOptions): Promise<vo
   // separately and a run that solves with Claude but still spends provider calls
   // on its prose answers is not the no-provider run somebody meant to start —
   // nor is one that quietly drops every prose problem the no-quota run they did.
-  const settles = { ai: "gemini", claude: "claude", defer: "nobody — they drop" };
+  const settles = { ai: "groq", claude: "claude", defer: "nobody — they drop" };
   console.log(
     `${opts.count} problems per cell, solved by ${opts.verify}, ` +
       `prose answers settled by ${settles[opts.equivalence]}, ` +

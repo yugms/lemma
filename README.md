@@ -16,7 +16,7 @@
     <img alt="React 19" src="https://img.shields.io/badge/React-19-087ea4?logo=react&logoColor=white">
     <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-5-3178c6?logo=typescript&logoColor=white">
     <img alt="Supabase" src="https://img.shields.io/badge/Supabase-Postgres-3ecf8e?logo=supabase&logoColor=white">
-    <img alt="Gemini" src="https://img.shields.io/badge/Gemini-free%20tier-8e75b2?logo=googlegemini&logoColor=white">
+    <img alt="Groq" src="https://img.shields.io/badge/Groq-free%20tier-f55036?logo=groq&logoColor=white">
   </p>
 
   <p>
@@ -84,11 +84,11 @@ The packing matters because the free tier meters *requests per day*, not tokens:
 git clone <your-fork-url> lemma
 cd lemma
 npm install
-cp .env.example .env.local   # Supabase URL + keys, and a Gemini API key
+cp .env.example .env.local   # Supabase URL + keys, and a Groq API key
 npm run dev
 ```
 
-You need Node 20.9+, a free [Supabase](https://supabase.com) project and a free [Google AI Studio](https://aistudio.google.com/apikey) key. Sign-in also depends on three Supabase dashboard settings that are not in this repo.
+You need Node 20.9+, a free [Supabase](https://supabase.com) project and a free [Groq](https://console.groq.com/keys) key. Sign-in also depends on three Supabase dashboard settings that are not in this repo.
 
 → [Self-hosting](docs/self-hosting.md) for those settings, the full environment table and the CAPTCHA rollout.
 

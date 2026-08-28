@@ -414,7 +414,7 @@ const BATCH_SCHEMA_BY_KIND = {
  *
  * Both are properties of the *request*: one kind is asked for per call, so the
  * values are known before the model answers and it has nothing to contribute.
- * Gemini does not enforce `const`, so a model shown "graph_points" as the
+ * A model does not reliably honour `const`, so one shown "graph_points" as the
  * format writes exactly that into both fields — and an otherwise perfect
  * problem then fails validation and is discarded. Deciding these here rather
  * than trusting them makes that class of loss impossible.
@@ -645,7 +645,7 @@ export type MaterialVerdict = (typeof MATERIAL_VERDICTS)[number];
  * tricks somebody already thought of.
  *
  * Deliberately carries no `.max()`, no `.min()` and no `.int()`, unlike
- * `CoachReadSchema` above. Gemini does not reliably enforce them, and a
+ * `CoachReadSchema` above. A model does not reliably enforce them, and a
  * rejection here costs the student their whole upload because the model wrote
  * one character too many. Every bound named in a `describe()` is applied after
  * parsing by `normalizeDigest`, which truncates rather than discards — the same

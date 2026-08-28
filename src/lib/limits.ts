@@ -6,7 +6,7 @@ import { supabaseSecretKey } from "@/lib/env";
  * Every daily bound in one table.
  *
  * These exist to keep one user from spending the shared model quota. The app
- * runs on a free Gemini key, so "uncapped" is not a generous default — it is a
+ * runs on a free Groq key, so "uncapped" is not a generous default — it is a
  * single motivated visitor taking the service down for everyone else.
  *
  * Anonymous sign-in is issued by Supabase straight to the browser, so nothing
